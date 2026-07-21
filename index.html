@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WebRTC DTLS Version Detector</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090b10;
+      --panel: #11151d;
+      --panel-2: #171c26;
+      --text: #f3f6fb;
+      --muted: #9ca7b8;
+      --border: #283142;
+      --accent: #8b7cff;
+      --accent-2: #b4aaff;
+      --good: #6ee7a8;
+      --warn: #f7c66d;
+      --bad: #ff7b8b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--sans);
+      background:
+        radial-gradient(circle at 20% -10%, rgba(139, 124, 255, 0.20), transparent 34rem),
+        radial-gradient(circle at 100% 0%, rgba(77, 185, 255, 0.12), transparent 30rem),
+        var(--bg);
+      color: var(--text);
+    }
+
+    main {
+      width: min(900px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 56px 0 72px;
+    }
+
+    .eyebrow {
+      color: var(--accent-2);
+      font-size: 0.78rem;
+      font-weight: 750;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 10px 0 12px;
+      font-size: clamp(2rem, 6vw, 3.6rem);
+      line-height: 1.02;
+      letter-spacing: -0.055em;
+    }
+
+    .intro {
+      margin: 0;
+      max-width: 720px;
+      color: var(--muted);
+      font-size: 1.05rem;
+      line-height: 1.65;
+    }
+
+    .actions {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin: 30px 0 22px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      padding: 12px 18px;
+      font: inherit;
+      font-weight: 750;
+      cursor: pointer;
+      transition: transform 120ms ease, opacity 120ms ease, border-color 120ms ease;
+    }
+
+    button:hover { transform: translateY(-1px); }
+    button:disabled { cursor: wait; opacity: 0.65; transform: none; }
+
+    #run {
+      background: linear-gradient(135deg, var(--accent), #6b8cff);
+      color: white;
+      box-shadow: 0 12px 30px rgba(106, 112, 255, 0.24);
+    }
+
+    #copy {
+      background: var(--panel-2);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.20);
+    }
+
+    .card.primary {
+      grid-column: 1 / -1;
+      min-height: 170px;
+      display: grid;
+      align-content: center;
+    }
+
+    .label {
+      color: var(--muted);
+      font-size: 0.76rem;
+      font-weight: 800;
+      letter-spacing: 0.10em;
+      text-transform: uppercase;
+    }
+
+    .value {
+      margin-top: 8px;
+      font-size: clamp(1.5rem, 4vw, 2.45rem);
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      overflow-wrap: anywhere;
+    }
+
+    .value.mono, code, pre { font-family: var(--mono); }
+
+    .detail {
+      margin-top: 8px;
+      color: var(--muted);
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 12px;
+      padding: 6px 9px;
+      width: fit-content;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      font: 0.82rem var(--mono);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+      box-shadow: 0 0 12px currentColor;
+    }
+
+    .good .dot { background: var(--good); }
+    .bad .dot { background: var(--bad); }
+
+    details {
+      margin-top: 14px;
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    summary {
+      cursor: pointer;
+      padding: 15px 17px;
+      color: var(--muted);
+      font-weight: 700;
+      user-select: none;
+    }
+
+    pre {
+      margin: 0;
+      padding: 0 17px 18px;
+      color: #cdd6e5;
+      font-size: 0.78rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 480px;
+      overflow: auto;
+    }
+
+    .note {
+      margin-top: 18px;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 650px) {
+      main { padding-top: 34px; }
+      .grid { grid-template-columns: 1fr; }
+      .card.primary { grid-column: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Local loopback test</div>
+    <h1>WebRTC DTLS detector</h1>
+    <p class="intro">
+      Creates two WebRTC peers inside this page, connects a data channel between them,
+      then reads the negotiated transport details from <code>RTCPeerConnection.getStats()</code>.
+      No signalling server or external peer is used.
+    </p>
+
+    <div class="actions">
+      <button id="run">Run test</button>
+      <button id="copy" disabled>Copy raw result</button>
+      <span id="status" class="status">Ready</span>
+    </div>
+
+    <section class="grid">
+      <article class="card primary">
+        <div class="label">Negotiated DTLS version</div>
+        <div id="version" class="value">Not tested</div>
+        <div id="versionDetail" class="detail">Press “Run test” to create the local WebRTC connection.</div>
+        <div id="stateBadge" class="badge"><span class="dot"></span><span>idle</span></div>
+      </article>
+
+      <article class="card">
+        <div class="label">DTLS cipher</div>
+        <div id="cipher" class="value mono">—</div>
+      </article>
+
+      <article class="card">
+        <div class="label">SRTP cipher</div>
+        <div id="srtp" class="value mono">—</div>
+      </article>
+
+      <article class="card">
+        <div class="label">Browser</div>
+        <div id="browser" class="value">—</div>
+        <div id="ua" class="detail"></div>
+      </article>
+
+      <article class="card">
+        <div class="label">Connection path</div>
+        <div id="path" class="value">—</div>
+        <div id="candidate" class="detail"></div>
+      </article>
+    </section>
+
+    <details>
+      <summary>Raw transport stats</summary>
+      <pre id="rawStats">No results yet.</pre>
+    </details>
+
+    <details>
+      <summary>Offer and answer SDP</summary>
+      <pre id="rawSdp">No results yet.</pre>
+    </details>
+
+    <p class="note">
+      Some browsers expose the connected DTLS transport but omit <code>tlsVersion</code>.
+      In that case this page reports the field as unavailable and, where possible, shows an
+      inference from the negotiated DTLS cipher suite. For the most reliable result, serve this
+      file from <code>http://localhost</code> or HTTPS.
+    </p>
+  </main>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const runButton = $("run");
+  const copyButton = $("copy");
+  const status = $("status");
+  let lastRawResult = "";
+
+  const versionMap = new Map([
+    ["FEFF", "DTLS 1.0"],
+    ["FEFD", "DTLS 1.2"],
+    ["FEFC", "DTLS 1.3"],
+    ["0304", "TLS 1.3 / DTLS 1.3-style value"]
+  ]);
+
+  function setBadge(text, kind = "") {
+    const badge = $("stateBadge");
+    badge.className = `badge ${kind}`.trim();
+    badge.querySelector("span:last-child").textContent = text;
+  }
+
+  function setStatus(text) {
+    status.textContent = text;
+  }
+
+  function browserName() {
+    const ua = navigator.userAgent;
+    if (/Edg\//.test(ua)) return "Microsoft Edge";
+    if (/OPR\//.test(ua)) return "Opera";
+    if (/Chrome\//.test(ua) && !/Edg\//.test(ua)) return "Google Chrome";
+    if (/Firefox\//.test(ua)) return "Mozilla Firefox";
+    if (/Safari\//.test(ua) && !/Chrome\//.test(ua)) return "Safari";
+    return "Unknown browser";
+  }
+
+  function waitForIceGatheringComplete(pc, timeoutMs = 10000) {
+    if (pc.iceGatheringState === "complete") return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("Timed out waiting for ICE candidate gathering."));
+      }, timeoutMs);
+
+      function onStateChange() {
+        if (pc.iceGatheringState === "complete") {
+          cleanup();
+          resolve();
+        }
+      }
+
+      function cleanup() {
+        clearTimeout(timeout);
+        pc.removeEventListener("icegatheringstatechange", onStateChange);
+      }
+
+      pc.addEventListener("icegatheringstatechange", onStateChange);
+    });
+  }
+
+  function waitForConnection(pc, timeoutMs = 12000) {
+    if (pc.connectionState === "connected") return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error(`Timed out waiting for connection; state is "${pc.connectionState}".`));
+      }, timeoutMs);
+
+      function onStateChange() {
+        if (pc.connectionState === "connected") {
+          cleanup();
+          resolve();
+        } else if (["failed", "closed"].includes(pc.connectionState)) {
+          cleanup();
+          reject(new Error(`WebRTC connection entered state "${pc.connectionState}".`));
+        }
+      }
+
+      function cleanup() {
+        clearTimeout(timeout);
+        pc.removeEventListener("connectionstatechange", onStateChange);
+      }
+
+      pc.addEventListener("connectionstatechange", onStateChange);
+    });
+  }
+
+  function waitForDataChannelOpen(channel, timeoutMs = 12000) {
+    if (channel.readyState === "open") return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error(`Timed out waiting for data channel; state is "${channel.readyState}".`));
+      }, timeoutMs);
+
+      function onOpen() {
+        cleanup();
+        resolve();
+      }
+
+      function onClose() {
+        cleanup();
+        reject(new Error("Data channel closed before opening."));
+      }
+
+      function cleanup() {
+        clearTimeout(timeout);
+        channel.removeEventListener("open", onOpen);
+        channel.removeEventListener("close", onClose);
+      }
+
+      channel.addEventListener("open", onOpen);
+      channel.addEventListener("close", onClose);
+    });
+  }
+
+  function reportToObject(report) {
+    const object = {};
+    for (const [key, value] of Object.entries(report)) {
+      object[key] = value;
+    }
+    return object;
+  }
+
+  function extractTransportStats(stats) {
+    return [...stats.values()]
+      .filter(report => report.type === "transport")
+      .map(reportToObject);
+  }
+
+  function pickConnectedTransport(transports) {
+    return transports.find(t => t.dtlsState === "connected")
+      ?? transports.find(t => t.selectedCandidatePairId)
+      ?? transports[0]
+      ?? null;
+  }
+
+  function inferVersion(transport) {
+    const raw = transport?.tlsVersion;
+    if (raw) {
+      const normalized = String(raw).toUpperCase().replace(/^0X/, "");
+      return {
+        raw: String(raw),
+        display: versionMap.get(normalized) ?? String(raw),
+        source: "reported directly by getStats()"
+      };
+    }
+
+    const cipher = transport?.dtlsCipher ?? "";
+    if (cipher.startsWith("TLS_AES_") || cipher.startsWith("TLS_CHACHA20_")) {
+      return {
+        raw: null,
+        display: "Likely DTLS 1.3",
+        source: `inferred from cipher ${cipher}`
+      };
+    }
+
+    if (cipher.startsWith("TLS_ECDHE_") || cipher.startsWith("TLS_DHE_")) {
+      return {
+        raw: null,
+        display: "Likely DTLS 1.2",
+        source: `inferred from cipher ${cipher}`
+      };
+    }
+
+    return {
+      raw: null,
+      display: "Unavailable",
+      source: "this browser did not expose tlsVersion or a recognisable DTLS cipher"
+    };
+  }
+
+  function findCandidatePath(stats, transport) {
+    if (!transport?.selectedCandidatePairId) return null;
+
+    const pair = stats.get(transport.selectedCandidatePairId);
+    if (!pair) return null;
+
+    const local = stats.get(pair.localCandidateId);
+    const remote = stats.get(pair.remoteCandidateId);
+
+    const localLabel = local
+      ? `${local.candidateType ?? "?"}/${local.protocol ?? "?"}`
+      : "unknown local";
+    const remoteLabel = remote
+      ? `${remote.candidateType ?? "?"}/${remote.protocol ?? "?"}`
+      : "unknown remote";
+
+    return {
+      summary: `${local?.protocol?.toUpperCase?.() ?? "Unknown"}`,
+      detail: `${localLabel} → ${remoteLabel}`,
+      pair: pair ? reportToObject(pair) : null,
+      local: local ? reportToObject(local) : null,
+      remote: remote ? reportToObject(remote) : null
+    };
+  }
+
+  function resetOutput() {
+    $("version").textContent = "Testing…";
+    $("versionDetail").textContent = "Negotiating a local WebRTC data-channel connection.";
+    $("cipher").textContent = "—";
+    $("srtp").textContent = "—";
+    $("browser").textContent = browserName();
+    $("ua").textContent = navigator.userAgent;
+    $("path").textContent = "—";
+    $("candidate").textContent = "";
+    $("rawStats").textContent = "Waiting for connection…";
+    $("rawSdp").textContent = "Waiting for SDP…";
+    copyButton.disabled = true;
+    lastRawResult = "";
+    setBadge("connecting");
+  }
+
+  async function runTest() {
+    resetOutput();
+    runButton.disabled = true;
+    setStatus("Creating peers…");
+
+    let pc1;
+    let pc2;
+
+    try {
+      pc1 = new RTCPeerConnection();
+      pc2 = new RTCPeerConnection();
+
+      let incomingChannelResolve;
+      const incomingChannelPromise = new Promise(resolve => {
+        incomingChannelResolve = resolve;
+      });
+
+      pc2.addEventListener("datachannel", event => incomingChannelResolve(event.channel));
+
+      const outgoing = pc1.createDataChannel("dtls-version-test", {
+        ordered: true
+      });
+
+      setStatus("Creating offer…");
+      await pc1.setLocalDescription(await pc1.createOffer());
+      await waitForIceGatheringComplete(pc1);
+
+      setStatus("Creating answer…");
+      await pc2.setRemoteDescription(pc1.localDescription);
+      await pc2.setLocalDescription(await pc2.createAnswer());
+      await waitForIceGatheringComplete(pc2);
+      await pc1.setRemoteDescription(pc2.localDescription);
+
+      const incoming = await incomingChannelPromise;
+
+      setStatus("Connecting data channel…");
+      await Promise.all([
+        waitForConnection(pc1),
+        waitForConnection(pc2),
+        waitForDataChannelOpen(outgoing),
+        waitForDataChannelOpen(incoming)
+      ]);
+
+      const messageReceived = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error("The test message was not received.")), 3000);
+        incoming.addEventListener("message", event => {
+          clearTimeout(timeout);
+          resolve(event.data);
+        }, { once: true });
+      });
+
+      outgoing.send("hello");
+      await messageReceived;
+
+      setStatus("Reading getStats()…");
+      const [stats1, stats2] = await Promise.all([pc1.getStats(), pc2.getStats()]);
+      const transports1 = extractTransportStats(stats1);
+      const transports2 = extractTransportStats(stats2);
+      const transport = pickConnectedTransport(transports1) ?? pickConnectedTransport(transports2);
+
+      if (!transport) {
+        throw new Error("No RTCTransportStats report was returned.");
+      }
+
+      const version = inferVersion(transport);
+      const path = findCandidatePath(stats1, transport) ?? findCandidatePath(stats2, transport);
+
+      $("version").textContent = version.display;
+      $("versionDetail").textContent = version.raw
+        ? `Raw tlsVersion: ${version.raw}; ${version.source}.`
+        : version.source;
+      $("cipher").textContent = transport.dtlsCipher ?? "Not exposed";
+      $("srtp").textContent = transport.srtpCipher ?? "Not exposed";
+      $("path").textContent = path?.summary ?? "Not exposed";
+      $("candidate").textContent = path?.detail ?? "Selected candidate pair not available in stats.";
+
+      const result = {
+        testedAt: new Date().toISOString(),
+        browser: browserName(),
+        userAgent: navigator.userAgent,
+        secureContext: window.isSecureContext,
+        location: location.href,
+        detectedVersion: version,
+        selectedTransport: transport,
+        peer1TransportStats: transports1,
+        peer2TransportStats: transports2,
+        selectedCandidatePath: path
+      };
+
+      lastRawResult = JSON.stringify(result, null, 2);
+      $("rawStats").textContent = lastRawResult;
+      $("rawSdp").textContent =
+        `===== OFFER =====\n${pc1.localDescription?.sdp ?? ""}\n\n` +
+        `===== ANSWER =====\n${pc2.localDescription?.sdp ?? ""}`;
+
+      setBadge("connected", "good");
+      setStatus("Complete");
+      copyButton.disabled = false;
+    } catch (error) {
+      console.error(error);
+      $("version").textContent = "Test failed";
+      $("versionDetail").textContent = error instanceof Error ? error.message : String(error);
+      $("rawStats").textContent = error instanceof Error ? (error.stack ?? error.message) : String(error);
+      setBadge("failed", "bad");
+      setStatus("Failed");
+    } finally {
+      pc1?.close();
+      pc2?.close();
+      runButton.disabled = false;
+    }
+  }
+
+  runButton.addEventListener("click", runTest);
+
+  copyButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(lastRawResult);
+      setStatus("Copied");
+      setTimeout(() => setStatus("Complete"), 1200);
+    } catch {
+      setStatus("Copy failed");
+    }
+  });
+
+  $("browser").textContent = browserName();
+  $("ua").textContent = navigator.userAgent;
+})();
+</script>
+</body>
+</html>
